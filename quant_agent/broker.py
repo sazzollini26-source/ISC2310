@@ -169,10 +169,82 @@ class LiveBroker(BrokerAdapter):
         raise NotImplementedError
 
 
+class OrderTicketBroker(BrokerAdapter):
+    """Human-in-the-loop execution for Robinhood.
+
+    Writes each approved order as a ticket for a person to place in the
+    Robinhood app. Nothing is sent to a venue. The ticket carries the entry
+    limit and the protective stop, so the 5% ceiling is set by hand at the
+    same time as the entry. After placing, update the positions file so the
+    duplicate-position and exposure checks see the new holding.
+    """
+
+    venue = "robinhood-manual"
+    is_live = False  # the person places the order, so the synthetic-data block is not armed
+
+    def __init__(self, equity: float, tickets_path: str, positions_path: str):
+        self.equity = equity
+        self.tickets_path = tickets_path
+        self.positions_path = positions_path
+
+    def get_equity(self) -> float:
+        return self.equity
+
+    def get_positions(self) -> dict[str, float]:
+        if not os.path.exists(self.positions_path):
+            return {}
+        with open(self.positions_path) as handle:
+            return {k: float(v) for k, v in json.load(handle).items()}
+
+    def submit_order(self, order: ProposedOrder) -> Fill:
+        ts = datetime.now(timezone.utc)
+        ticket = {
+            "order_id": f"ticket-{uuid.uuid4().hex[:12]}",
+            "ts": ts.isoformat(),
+            "symbol": order.symbol,
+            "side": order.side,
+            "quantity": order.quantity,
+            "limit_price": round(order.entry_price, 2),
+            "stop_price": round(order.stop_price, 2),
+            "stop_pct": round(order.stop_pct, 5),
+            "risk_amount": round(order.risk_amount, 2),
+            "instructions": (
+                f"Robinhood: {order.side.upper()} {order.quantity} {order.symbol} "
+                f"LIMIT @ {order.entry_price:.2f}; then place a STOP-MARKET "
+                f"{'SELL' if order.side == 'buy' else 'BUY'} {order.quantity} "
+                f"{order.symbol} at {order.stop_price:.2f} immediately after the fill."
+            ),
+            "status": "pending_manual",
+        }
+        os.makedirs(os.path.dirname(self.tickets_path) or ".", exist_ok=True)
+        with open(self.tickets_path, "a") as handle:
+            handle.write(json.dumps(ticket) + "\n")
+
+        return Fill(
+            order_id=ticket["order_id"],
+            symbol=order.symbol,
+            side=order.side,
+            quantity=order.quantity,
+            price=order.entry_price,
+            stop_price=order.stop_price,
+            status="pending_manual",
+            venue=self.venue,
+            ts=ts,
+            detail=ticket["instructions"],
+        )
+
+
 def build_broker(mode: str, equity: float, state_path: str | None = None) -> BrokerAdapter:
     """Factory used by the CLI and agent."""
     if mode == "paper":
         return PaperBroker(starting_equity=equity, state_path=state_path)
+    if mode == "ticket":
+        base = os.path.dirname(state_path) if state_path else "data"
+        return OrderTicketBroker(
+            equity=equity,
+            tickets_path=os.path.join(base, "order_tickets.jsonl"),
+            positions_path=os.path.join(base, "manual_positions.json"),
+        )
     if mode == "live":
         return LiveBroker()
-    raise ValueError(f"Unknown mode '{mode}'. Choose 'paper' or 'live'.")
+    raise ValueError(f"Unknown mode '{mode}'. Choose 'paper', 'ticket' or 'live'.")

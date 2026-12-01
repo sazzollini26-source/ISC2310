@@ -24,8 +24,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Market data source. 'synthetic' is simulated, not real prices.",
     )
     parser.add_argument(
-        "--mode", choices=["paper", "live"], default="paper",
-        help="Execution venue. 'live' is not implemented and will refuse to run.",
+        "--mode", choices=["paper", "ticket", "live"], default="paper",
+        help="paper: simulated account. ticket: write Robinhood order tickets for "
+             "manual placement. live: not implemented, refuses to run.",
     )
     parser.add_argument("--equity", type=float, default=100_000.0,
                         help="Account equity used for position sizing.")

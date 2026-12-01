@@ -174,6 +174,61 @@ class TestAgentRun(unittest.TestCase):
             self.assertLessEqual(len(agent.broker.get_positions()), 1)
 
 
+class TestOrderTicketBroker(unittest.TestCase):
+    """Ticket mode never reaches a venue; it writes instructions for a person."""
+
+    def _broker(self, tmp):
+        return build_broker(
+            "ticket", 100_000.0, state_path=os.path.join(tmp, "paper_account.json")
+        )
+
+    def test_factory_returns_ticket_broker_that_is_not_live(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            broker = self._broker(tmp)
+            self.assertEqual(broker.venue, "robinhood-manual")
+            self.assertFalse(broker.is_live)
+
+    def test_submit_writes_ticket_with_stop_and_returns_pending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            broker = self._broker(tmp)
+            fill = broker.submit_order(make_order(symbol="NVDA", qty=10, price=150.0))
+            self.assertEqual(fill.status, "pending_manual")
+            path = os.path.join(tmp, "order_tickets.jsonl")
+            with open(path) as handle:
+                ticket = json.loads(handle.readline())
+            self.assertEqual(ticket["symbol"], "NVDA")
+            self.assertEqual(ticket["limit_price"], 150.0)
+            self.assertAlmostEqual(ticket["stop_price"], 142.5)
+            self.assertLessEqual(ticket["stop_pct"], 0.05 + 1e-9)
+            self.assertIn("STOP-MARKET", ticket["instructions"])
+
+    def test_ticket_mode_does_not_change_positions_on_submit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            broker = self._broker(tmp)
+            broker.submit_order(make_order())
+            self.assertEqual(broker.get_positions(), {})
+
+    def test_positions_file_feeds_duplicate_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "manual_positions.json"), "w") as handle:
+                json.dump({"NVDA": 1500.0}, handle)
+            broker = self._broker(tmp)
+            self.assertEqual(broker.get_positions(), {"NVDA": 1500.0})
+
+    def test_agent_routes_approved_orders_to_tickets_without_moving_cash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = AgentConfig(
+                provider="synthetic", data_dir=tmp,
+                journal_path=os.path.join(tmp, "j.jsonl"),
+                mode="ticket", require_market_open=False,
+            )
+            agent = TradingAgent(config)
+            report = agent.run()
+            statuses = {e.action for e in report.entries}
+            self.assertTrue(statuses <= {"pending_manual", "hold", "rejected", "error"})
+            self.assertEqual(agent.broker.get_equity(), 100_000.0)
+
+
 class TestJournalRendering(unittest.TestCase):
     def test_markdown_includes_symbols_and_rationale(self):
         with tempfile.TemporaryDirectory() as tmp:
