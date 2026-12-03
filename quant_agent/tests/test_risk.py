@@ -29,7 +29,7 @@ def make_score(
 
 
 def evaluate(manager, score, portfolio=None, **kwargs):
-    defaults = dict(bar_count=250, data_age_minutes=5.0)
+    defaults = dict(bar_count=250, data_is_current=True)
     defaults.update(kwargs)
     return manager.evaluate(
         score, portfolio or PortfolioState(equity=100_000.0), **defaults
@@ -176,7 +176,7 @@ class TestDataAndConvictionLayers(unittest.TestCase):
         self.assertIn("sufficient_history", decision.reason)
 
     def test_stale_data_blocked(self):
-        decision = evaluate(self.manager, make_score(), data_age_minutes=10_000)
+        decision = evaluate(self.manager, make_score(), data_is_current=False)
         self.assertFalse(decision.approved)
         self.assertIn("data_freshness", decision.reason)
 

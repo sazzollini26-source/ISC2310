@@ -2,3 +2,5 @@ __pycache__/
 *.py[cod]
 journal/
 data/paper_account.json
+data/order_tickets.jsonl
+data/manual_positions.json

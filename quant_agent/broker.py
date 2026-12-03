@@ -15,6 +15,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, time, timezone
 
+from .marketcal import nyse_is_open
 from .risk import ProposedOrder
 
 
@@ -48,6 +49,7 @@ class Fill:
         }
 
 
+
 class BrokerAdapter(ABC):
     """Interface the agent routes through. Implementations must be swappable."""
 
@@ -65,16 +67,13 @@ class BrokerAdapter(ABC):
     def submit_order(self, order: ProposedOrder) -> Fill: ...
 
     def is_market_open(self, now: datetime | None = None) -> bool:
-        """Regular US equity session, 13:30-20:00 UTC on weekdays.
+        """NYSE regular session, 09:30-16:00 Eastern, with holidays and early closes.
 
-        Does not model market holidays or early closes; a live implementation
-        should defer to the venue's own calendar endpoint instead.
+        Uses the America/New_York zone so daylight saving is handled. Holidays
+        are the 2026 NYSE full-day closures; early closes are 13:00 Eastern.
+        A live implementation should still defer to the venue's own calendar.
         """
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        if now.weekday() >= 5:
-            return False
-        return time(13, 30) <= now.time() <= time(20, 0)
-
+        return nyse_is_open(now or datetime.now(timezone.utc))
 
 @dataclass
 class PaperBroker(BrokerAdapter):

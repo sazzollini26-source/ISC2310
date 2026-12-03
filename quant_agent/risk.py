@@ -114,7 +114,9 @@ class RiskManager:
         portfolio: PortfolioState,
         *,
         bar_count: int,
-        data_age_minutes: float,
+        data_is_current: bool,
+        last_bar_date: str = "",
+        expected_session: str = "",
         is_synthetic: bool = False,
         live_mode: bool = False,
     ) -> RiskDecision:
@@ -135,9 +137,9 @@ class RiskManager:
             RiskCheck(
                 1,
                 "data_freshness",
-                data_age_minutes <= limits.max_data_age_minutes,
-                f"Last bar is {data_age_minutes:.0f} min old, "
-                f"limit {limits.max_data_age_minutes} min.",
+                data_is_current,
+                f"Latest bar {last_bar_date or 'unknown'} vs last completed "
+                f"session {expected_session or 'unknown'}.",
             )
         )
         checks.append(

@@ -9,6 +9,7 @@ from .broker import BrokerAdapter, Fill, build_broker
 from .config import AgentConfig
 from .data import MarketDataProvider, build_provider
 from .journal import JournalEntry, TradeJournal
+from .marketcal import last_completed_session
 from .risk import PortfolioState, RiskDecision, RiskManager
 from .sentiment import SentimentScore, score_series
 
@@ -97,6 +98,7 @@ class TradingAgent:
 
     def _evaluate_symbol(self, symbol: str, market_open: bool) -> JournalEntry:
         now = datetime.now(timezone.utc)
+        expected = last_completed_session(now)
 
         try:
             series = self.provider.fetch(symbol, lookback=250)
@@ -113,7 +115,9 @@ class TradingAgent:
             score,
             portfolio,
             bar_count=len(series.bars),
-            data_age_minutes=series.age_minutes(now),
+            data_is_current=series.last.ts.date() >= expected,
+            last_bar_date=series.last.ts.date().isoformat(),
+            expected_session=expected.isoformat(),
             is_synthetic=series.is_synthetic,
             live_mode=self.broker.is_live,
         )

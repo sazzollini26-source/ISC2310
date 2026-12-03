@@ -7,7 +7,8 @@ import unittest
 from datetime import datetime, timezone
 
 from quant_agent.agent import TradingAgent
-from quant_agent.broker import LiveBroker, PaperBroker, build_broker
+from quant_agent.broker import LiveBroker, PaperBroker, build_broker, nyse_is_open
+from quant_agent.marketcal import last_completed_session
 from quant_agent.config import AgentConfig, RiskLimits
 from quant_agent.data import SyntheticProvider
 from quant_agent.journal import TradeJournal
@@ -80,6 +81,54 @@ class TestPaperBroker(unittest.TestCase):
         self.assertFalse(
             broker.is_market_open(datetime(2026, 8, 24, 2, 0, tzinfo=timezone.utc))
         )
+
+
+class TestNYSECalendar(unittest.TestCase):
+    def _at(self, y, m, d, hh, mm):
+        return datetime(y, m, d, hh, mm, tzinfo=timezone.utc)
+
+    def test_winter_open_is_1430_utc_not_1330(self):
+        # 09:30 EST = 14:30 UTC. The old fixed 13:30 UTC window got this wrong.
+        self.assertFalse(nyse_is_open(self._at(2026, 12, 3, 14, 0)))
+        self.assertTrue(nyse_is_open(self._at(2026, 12, 3, 14, 45)))
+
+    def test_winter_close_is_2100_utc(self):
+        self.assertTrue(nyse_is_open(self._at(2026, 12, 3, 20, 30)))
+        self.assertFalse(nyse_is_open(self._at(2026, 12, 3, 21, 5)))
+
+    def test_summer_session_still_correct(self):
+        self.assertTrue(nyse_is_open(self._at(2026, 8, 24, 13, 45)))
+        self.assertFalse(nyse_is_open(self._at(2026, 8, 24, 13, 0)))
+
+    def test_holiday_is_closed(self):
+        self.assertFalse(nyse_is_open(self._at(2026, 12, 25, 15, 0)))
+
+    def test_early_close_day(self):
+        # 13:00 EST on 24 Dec = 18:00 UTC
+        self.assertTrue(nyse_is_open(self._at(2026, 12, 24, 17, 30)))
+        self.assertFalse(nyse_is_open(self._at(2026, 12, 24, 18, 30)))
+
+    def test_weekend_closed(self):
+        self.assertFalse(nyse_is_open(self._at(2026, 12, 5, 16, 0)))
+
+
+class TestLastCompletedSession(unittest.TestCase):
+    def _et(self, y, m, d, hh, mm):
+        from zoneinfo import ZoneInfo
+        return datetime(y, m, d, hh, mm, tzinfo=ZoneInfo("America/New_York"))
+
+    def test_pre_open_uses_previous_session(self):
+        self.assertEqual(last_completed_session(self._et(2026, 12, 3, 9, 6)).isoformat(), "2026-12-02")
+
+    def test_after_close_uses_today(self):
+        self.assertEqual(last_completed_session(self._et(2026, 12, 3, 16, 30)).isoformat(), "2026-12-03")
+
+    def test_monday_morning_uses_friday(self):
+        self.assertEqual(last_completed_session(self._et(2026, 12, 7, 8, 0)).isoformat(), "2026-12-04")
+
+    def test_holiday_skipped(self):
+        # Fri 25 Dec is a holiday; Thu 24 Dec is an early-close day that has finished by 13:00 ET.
+        self.assertEqual(last_completed_session(self._et(2026, 12, 28, 10, 0)).isoformat(), "2026-12-24")
 
 
 class TestAgentRun(unittest.TestCase):

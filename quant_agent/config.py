@@ -37,7 +37,6 @@ class RiskLimits:
 
     # Data quality.
     min_bars: int = 60                    # Enough history for SMA50 + ATR14.
-    max_data_age_minutes: int = 24 * 60   # Reject stale quotes.
 
     def as_dict(self) -> dict:
         return asdict(self)
